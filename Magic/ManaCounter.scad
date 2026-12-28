@@ -34,7 +34,7 @@ Wheel_positions = 10; // [6:1:16]
 // How far each wheel rim extends past the side edge (0 = flush inside card envelope)
 Wheel_protrusion = 0.0; // [-1.0:0.1:2.0]
 // Depth of the side thumb cutouts for turning the wheels
-Thumb_notch_depth = 2.4;
+Thumb_notch_depth = 3.6;
 // Radius of the side thumb cutouts
 Thumb_notch_radius = 9.0;
 // Diameter of each wheel axle
@@ -61,8 +61,8 @@ Detent_notch_radius = 1.6;
 Detent_arm_width = 1.2;
 // Length of the compliant cantilever spring arm
 Detent_arm_length = 8.8;
-// Relief slot width around the spring arm
-Detent_slot_width = 1.1;
+// Relief slot width around the spring arm so it can flex freely
+Detent_slot_width = 1.2;
 
 /* [Top Lid & Mana Symbols] */
 // Style of the 6 mana symbols (W, U, B, R, G, C) on the top lid
@@ -306,27 +306,20 @@ module detent_slot_cutout(wx, wy) {
   x_nub_center = x_nub_tip - sx * nub_r;
   x_arm_center = x_nub_center - sx * (nub_r - Detent_arm_width / 2);
 
-  // Cut a relief slot behind the spring arm (toward X=0) and past its free tip
+  // Cut a single full-depth through-pocket around the entire spring arm and nub
+  // so the arm is attached ONLY at arm_root_y and can flex freely in XY.
+  x_back = x_arm_center - sx * (Detent_arm_width / 2 + Detent_slot_width);
+  x_front = x_nub_tip + sx * Detent_slot_width;
+  slot_min_x = min(x_back, x_front);
+  slot_max_x = max(x_back, x_front);
+
   arm_root_y = wy + y_off + dir_y * Detent_arm_length;
-  arm_tip_y = wy + y_off - dir_y * (nub_r + 0.4);
-  slot_min_y = min(arm_root_y, arm_tip_y);
-  slot_max_y = max(arm_root_y, arm_tip_y);
-  slot_len = slot_max_y - slot_min_y;
+  arm_tip_clear_y = wy + y_off - dir_y * (nub_r + Detent_slot_width);
+  slot_min_y = min(arm_root_y, arm_tip_clear_y);
+  slot_max_y = max(arm_root_y, arm_tip_clear_y);
 
-  // Slot behind arm (between arm and center spine)
-  x_slot_behind = x_arm_center - sx * (Detent_arm_width / 2 + Detent_slot_width / 2);
-  translate([x_slot_behind, (slot_min_y + slot_max_y) / 2, -0.1])
-    cuboid([Detent_slot_width, slot_len, Plate_thickness + Interior_height + 0.2], anchor = BOTTOM);
-
-  // Slot under the wheel-facing side of the arm so it's free from the floor
-  x_slot_front = x_arm_center + sx * (Detent_arm_width / 2 + Detent_slot_width / 2);
-  translate([x_slot_front, (slot_min_y + slot_max_y) / 2, -0.1])
-    cuboid([Detent_slot_width, slot_len, Plate_thickness + Interior_height + 0.2], anchor = BOTTOM);
-
-  // Slot wrapping around the free tip of the arm
-  tip_y_mid = wy + y_off - dir_y * (nub_r + Detent_slot_width / 2);
-  translate([x_arm_center, tip_y_mid, -0.1])
-    cuboid([Detent_arm_width + 2 * Detent_slot_width, Detent_slot_width, Plate_thickness + Interior_height + 0.2], anchor = BOTTOM);
+  translate([(slot_min_x + slot_max_x) / 2, (slot_min_y + slot_max_y) / 2, -0.1])
+    cuboid([slot_max_x - slot_min_x, slot_max_y - slot_min_y, Plate_thickness + Interior_height + 0.2], anchor = BOTTOM);
 }
 
 module detent_spring_arm(wx, wy) {
@@ -341,7 +334,8 @@ module detent_spring_arm(wx, wy) {
   x_arm_center = x_nub_center - sx * (nub_r - Detent_arm_width / 2);
 
   arm_height = Plate_thickness + Interior_height - Vertical_clearance;
-  arm_root_y = wy + y_off + dir_y * Detent_arm_length;
+  // Extend root slightly into the solid spine so the cantilever is firmly anchored at one end only
+  arm_root_y = wy + y_off + dir_y * (Detent_arm_length + 0.8);
   arm_tip_y = wy + y_off;
 
   // Cantilever beam rooted in the central spine
@@ -352,7 +346,7 @@ module detent_spring_arm(wx, wy) {
       cyl(d = Detent_arm_width, h = arm_height, anchor = BOTTOM);
   }
 
-  // Rounded detent nub engaging the wheel scallop (only in the wheel Z-band + floor for bed adhesion)
+  // Rounded detent nub engaging the wheel scallop (free of floor/walls on all sides)
   translate([x_nub_center, arm_tip_y, 0])
     cyl(r = nub_r, h = arm_height, anchor = BOTTOM);
 }
