@@ -6,7 +6,7 @@ $fn = 96;
 
 /* [View & Print Layout] */
 // Select assembled preview, exploded inspection, or 3D-printing part layout
-View_mode = "assembled"; // [assembled:Assembled preview, exploded:Exploded view, print_all:Print layout (all parts), bottom:Bottom case only, top:Top lid only, wheel:Single wheel only, wheels_all:All 6 wheels]
+View_mode = "assembled"; // [assembled:Assembled preview, exploded:Exploded view, print_all:Print layout (all parts), single_test:Single wheel test print, bottom:Bottom case only, top:Top lid only, wheel:Single wheel only, wheels_all:All 6 wheels]
 // Toggle top lid visibility in assembled preview to inspect internal wheels and detents
 Show_top_lid = true;
 // Spacing between parts in print layouts (mm)
@@ -306,20 +306,28 @@ module detent_slot_cutout(wx, wy) {
   x_nub_center = x_nub_tip - sx * nub_r;
   x_arm_center = x_nub_center - sx * (nub_r - Detent_arm_width / 2);
 
-  // Cut a single full-depth through-pocket around the entire spring arm and nub
-  // so the arm is attached ONLY at arm_root_y and can flex freely in XY.
-  x_back = x_arm_center - sx * (Detent_arm_width / 2 + Detent_slot_width);
-  x_front = x_nub_tip + sx * Detent_slot_width;
-  slot_min_x = min(x_back, x_front);
-  slot_max_x = max(x_back, x_front);
-
   arm_root_y = wy + y_off + dir_y * Detent_arm_length;
-  arm_tip_clear_y = wy + y_off - dir_y * (nub_r + Detent_slot_width);
-  slot_min_y = min(arm_root_y, arm_tip_clear_y);
-  slot_max_y = max(arm_root_y, arm_tip_clear_y);
+  arm_tip_y = wy + y_off;
 
-  translate([(slot_min_x + slot_max_x) / 2, (slot_min_y + slot_max_y) / 2, -0.1])
-    cuboid([slot_max_x - slot_min_x, slot_max_y - slot_min_y, Plate_thickness + Interior_height + 0.2], anchor = BOTTOM);
+  // Contour-following through-slot offset uniformly around the beam and nub,
+  // clipped cleanly at arm_root_y so the cantilever stays solidly rooted in the spine.
+  down(0.1)
+    linear_extrude(height = Plate_thickness + Interior_height + 0.2)
+      intersection() {
+        offset(r = Detent_slot_width) {
+          hull() {
+            translate([x_arm_center, arm_root_y])
+              circle(d = Detent_arm_width);
+            translate([x_arm_center, arm_tip_y])
+              circle(d = Detent_arm_width);
+          }
+          translate([x_nub_center, arm_tip_y])
+            circle(r = nub_r);
+        }
+        // Keep only the free-arm side of arm_root_y
+        translate([x_arm_center, arm_root_y - dir_y * 25])
+          square([50, 50], center = true);
+      }
 }
 
 module detent_spring_arm(wx, wy) {
@@ -569,6 +577,24 @@ module show_all_wheels_grid() {
   }
 }
 
+module single_wheel_slice() {
+  // Margin past the central closure pin/boss at (0, Row_pitch / 2)
+  boss_pad_r = (Split_closure_boss ? Closure_boss_diam / 2 : 2.0) + 1.5;
+  slice_x0 = -boss_pad_r;
+  slice_x1 = Card_width / 2 + 2;
+  slice_y0 = Row_pitch / 2 - boss_pad_r;
+  slice_y1 = Card_length / 2 + 2;
+  cx = (slice_x0 + Card_width / 2) / 2;
+  cy = (slice_y0 + Card_length / 2) / 2;
+
+  translate([-cx, -cy, 0])
+    intersection() {
+      children();
+      translate([(slice_x0 + slice_x1) / 2, (slice_y0 + slice_y1) / 2, 0])
+        cuboid([slice_x1 - slice_x0, slice_y1 - slice_y0, Total_thickness * 4], anchor = CENTER);
+    }
+}
+
 if (View_mode == "assembled") {
   color("#454B54")
     bottom_case();
@@ -608,6 +634,33 @@ if (View_mode == "assembled") {
   // 6 wheels laid out to the right
   right(Card_width + Print_spacing * 2 + Wheel_diam)
     show_all_wheels_grid();
+} else if (View_mode == "single_test") {
+  boss_pad_r = (Split_closure_boss ? Closure_boss_diam / 2 : 2.0) + 1.5;
+  slice_w = Card_width / 2 + boss_pad_r;
+  lid_flip = Split_closure_boss || (Mana_symbol_style == "debossed");
+
+  // Bottom case 1-wheel section (W, top-right) flat on build plate
+  color("#454B54")
+    left(slice_w + Print_spacing)
+      single_wheel_slice()
+        bottom_case();
+
+  // Matching top lid 1-wheel section flat on build plate
+  color("#5A626E")
+    if (lid_flip) {
+      up(Plate_thickness)
+        yrot(180)
+          single_wheel_slice()
+            top_lid();
+    } else {
+      single_wheel_slice()
+        top_lid();
+    }
+
+  // Single wheel flat on build plate
+  color(Mana_colors[0])
+    right(slice_w / 2 + Print_spacing + Wheel_radius)
+      mana_wheel();
 } else if (View_mode == "bottom") {
   color("#454B54")
     bottom_case();
